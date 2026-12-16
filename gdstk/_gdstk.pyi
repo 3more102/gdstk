@@ -449,7 +449,8 @@ class Library:
 class Polygon:
     datatype: int
     layer: int
-    points: list[tuple[float, float]]
+    @property
+    def points(self) -> numpy.ndarray[Any, numpy.dtype[numpy.float64]]: ...
     properties: list[list[str | bytes | float]]
     repetition: Repetition
     size: int
