@@ -7,6 +7,7 @@
 
 from copy import deepcopy
 import numpy
+import pytest
 import gdstk
 
 from conftest import assert_same_shape
@@ -175,3 +176,42 @@ def test_min_length():
     path = gdstk.FlexPath(((0, 0), (tol, 0)), width=0.01, tolerance=tol)
     assert path.to_polygons()
 
+
+
+@pytest.mark.parametrize("end", [0, 50])
+@pytest.mark.parametrize("axis", [0, 1])
+@pytest.mark.parametrize("direction", [-1, 1])
+def test_natural_join_backtracking(tmp_path, end, axis, direction):
+    # A 180-degree reversal must not collapse both edges into the spine.
+    # Test partial and complete retracing in both axes and directions.
+    points = [(0, 0), (100 * direction, 0), (end * direction, 0)]
+    corners = [(0, -5), (100 * direction, 5)]
+    if axis:
+        points = [(y, x) for x, y in points]
+        corners = [(y, x) for x, y in corners]
+    expected = gdstk.rectangle(*corners)
+    path = gdstk.FlexPath(points, 10, simple_path=True)
+
+    lib = gdstk.Library()
+    lib.new_cell("backtrack").add(path)
+    filename = tmp_path / "backtrack.gds"
+    lib.write_gds(filename)
+    restored = gdstk.read_gds(filename).cells[0].paths[0]
+    for candidate in (path, restored):
+        polygons = candidate.to_polygons()
+        assert len(polygons) == 1
+        edges = numpy.roll(polygons[0].points, -1, axis=0) - polygons[0].points
+        assert numpy.all(numpy.logical_or(edges[:, 0] == 0, edges[:, 1] == 0))
+        assert not gdstk.boolean(polygons, expected, "xor", precision=1e-6)
+
+
+def test_natural_join_ordinary_manhattan_controls():
+    for points, expected in (
+        ([(0, 0), (50, 0), (100, 0)], [gdstk.rectangle((0, -5), (100, 5))]),
+        (
+            [(0, 0), (50, 0), (50, 50)],
+            [gdstk.rectangle((0, -5), (55, 5)), gdstk.rectangle((45, -5), (55, 50))],
+        ),
+    ):
+        polygons = gdstk.FlexPath(points, 10).to_polygons()
+        assert not gdstk.boolean(polygons, expected, "xor", precision=1e-6)

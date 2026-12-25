@@ -482,7 +482,13 @@ ErrorCode FlexPath::to_polygons(bool filter, Tag tag, Array<Polygon*>& result) {
                             segments_intersection(r1, tr0, r2, tr1, u0, u1);
                             const double half_width = half_widths[2 * i];
                             u1 = -u1;
-                            if (u0 <= half_width && u1 <= half_width) {
+                            if (fabs(tr0.cross(tr1)) < GDSTK_PARALLEL_EPS &&
+                                tr0.inner(tr1) < 0) {
+                                // Reversing parallel edges have no intersection.
+                                // Keep both endpoints instead of collapsing the join.
+                                right_curve.append(r1);
+                                right_curve.append(r2);
+                            } else if (u0 <= half_width && u1 <= half_width) {
                                 const Vec2 ri = 0.5 * (r1 + u0 * tr0 + r2 - u1 * tr1);
                                 right_curve.append(ri);
                             } else {
@@ -535,7 +541,13 @@ ErrorCode FlexPath::to_polygons(bool filter, Tag tag, Array<Polygon*>& result) {
                             segments_intersection(l1, tl0, l2, tl1, u0, u1);
                             const double half_width = half_widths[2 * i];
                             u1 = -u1;
-                            if (u0 <= half_width && u1 <= half_width) {
+                            if (fabs(tl0.cross(tl1)) < GDSTK_PARALLEL_EPS &&
+                                tl0.inner(tl1) < 0) {
+                                // Reversing parallel edges have no intersection.
+                                // Keep both endpoints instead of collapsing the join.
+                                left_curve.append(l1);
+                                left_curve.append(l2);
+                            } else if (u0 <= half_width && u1 <= half_width) {
                                 const Vec2 li = 0.5 * (l1 + u0 * tl0 + l2 - u1 * tl1);
                                 left_curve.append(li);
                             } else {
