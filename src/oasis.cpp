@@ -933,33 +933,28 @@ void oasis_write_repetition(OasisStream& out, const Repetition repetition, doubl
             }
         } break;
         case RepetitionType::ExplicitX:
-            if (repetition.coords.count > 0) {
-                oasis_putc(4, out);
-                oasis_write_unsigned_integer(out, repetition.coords.count - 1);
-                double* items = (double*)allocate(sizeof(double) * repetition.coords.count);
-                memcpy(items, repetition.coords.items, sizeof(double) * repetition.coords.count);
-                sort(items, repetition.coords.count);
-                double* c0 = items;
-                double* c1 = c0 + 1;
-                oasis_write_unsigned_integer(out, (uint64_t)llround(*c0 * scaling));
-                for (uint64_t i = repetition.coords.count - 1; i > 0; --i) {
-                    oasis_write_unsigned_integer(out, (uint64_t)llround((*c1++ - *c0++) * scaling));
-                }
-                free_allocation(items);
-            }
-            break;
         case RepetitionType::ExplicitY:
             if (repetition.coords.count > 0) {
-                oasis_putc(6, out);
-                oasis_write_unsigned_integer(out, repetition.coords.count - 1);
                 double* items = (double*)allocate(sizeof(double) * repetition.coords.count);
                 memcpy(items, repetition.coords.items, sizeof(double) * repetition.coords.count);
                 sort(items, repetition.coords.count);
-                double* c0 = items;
-                double* c1 = c0 + 1;
-                oasis_write_unsigned_integer(out, (uint64_t)llround(*c0 * scaling));
-                for (uint64_t i = repetition.coords.count - 1; i > 0; --i) {
-                    oasis_write_unsigned_integer(out, (uint64_t)llround((*c1++ - *c0++) * scaling));
+                bool x_axis = repetition.type == RepetitionType::ExplicitX;
+                // Types 4 and 6 store unsigned deltas from the origin. A
+                // negative first offset cannot be represented by them, so
+                // use type 10, whose signed g-deltas preserve the origin and
+                // all of the repeated positions.
+                bool signed_offsets = items[0] < 0;
+                oasis_putc(signed_offsets ? 10 : (x_axis ? 4 : 6), out);
+                oasis_write_unsigned_integer(out, repetition.coords.count - 1);
+                double previous = 0;
+                for (uint64_t i = 0; i < repetition.coords.count; i++) {
+                    int64_t delta = (int64_t)llround((items[i] - previous) * scaling);
+                    if (signed_offsets) {
+                        oasis_write_gdelta(out, x_axis ? delta : 0, x_axis ? 0 : delta);
+                    } else {
+                        oasis_write_unsigned_integer(out, (uint64_t)delta);
+                    }
+                    previous = items[i];
                 }
                 free_allocation(items);
             }
