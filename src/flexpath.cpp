@@ -13,6 +13,7 @@ LICENSE file or <http://www.boost.org/LICENSE_1_0.txt>
 #include <string.h>
 
 #include <cstddef>
+#include <limits>
 #include <gdstk/allocator.hpp>
 #include <gdstk/curve.hpp>
 #include <gdstk/gdsii.hpp>
@@ -20,6 +21,16 @@ LICENSE file or <http://www.boost.org/LICENSE_1_0.txt>
 #include <gdstk/utils.hpp>
 
 namespace gdstk {
+
+// Rounded absolute coordinates and intersections can make a tangent bend
+// miss its available segment by a few floating-point units.  Limit the
+// allowance to roundoff at the coordinate scale, never more than the path's
+// geometric tolerance.
+static double bend_room_tolerance(Vec2 p, Vec2 p_next, double length, double tolerance) {
+    const double scale = fmax(fabs(length), fmax(fmax(fabs(p.x), fabs(p.y)),
+                                                fmax(fabs(p_next.x), fabs(p_next.y))));
+    return fmin(tolerance, 8 * std::numeric_limits<double>::epsilon() * scale);
+}
 
 void FlexPath::init(const Vec2 initial_position, double width, double offset, double tolerance,
                     Tag tag) {
@@ -391,12 +402,15 @@ ErrorCode FlexPath::to_polygons(bool filter, Tag tag, Array<Polygon*>& result) {
                                      : bend_dir * (n0.y - n1.y) / sum_t.y;
                     center_radius = bend_radius - bend_dir * offsets[2 * i];
                     const double len_required = len_factor * center_radius;
-                    if (len_required > len_prev || len_required > len_next ||
+                    const double room_tol =
+                        bend_room_tolerance(p, p_next, len_required, spine.tolerance);
+                    if (len_required - len_prev > room_tol || len_required - len_next > room_tol ||
                         center_radius <= half_widths[2 * i]) {
                         // Not enough room for the bend
                         bend_dir = 0;
                     } else {
                         len_next -= len_required;
+                        if (len_next < 0) len_next = 0;
                     }
                 }
 
@@ -719,12 +733,15 @@ ErrorCode FlexPath::element_center(const FlexPathElement* el, Array<Vec2>& resul
                                               : bend_dir * (n0.y - n1.y) / sum_t.y;
                 const double radius = bend_radius - bend_dir * path_offsets[2 * i];
                 const double len_required = len_factor * radius;
-                if (len_required > len_prev || len_required > len_next ||
+                const double room_tol =
+                    bend_room_tolerance(p, p_next, len_required, spine.tolerance);
+                if (len_required - len_prev > room_tol || len_required - len_next > room_tol ||
                     radius <= path_half_widths[2 * 1]) {
                     // Not enough room for the bend
                     result.append(p);
                 } else {
                     len_next -= len_required;
+                    if (len_next < 0) len_next = 0;
                     if (bend_dir < 0) {  // Right turn
                         const double initial_angle = n0.angle();
                         double final_angle = n1.angle();

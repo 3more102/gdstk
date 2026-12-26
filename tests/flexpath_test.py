@@ -175,3 +175,59 @@ def test_min_length():
     path = gdstk.FlexPath(((0, 0), (tol, 0)), width=0.01, tolerance=tol)
     assert path.to_polygons()
 
+
+
+def _tangent_racetrack(x, y, bend_radius):
+    # Two quarter bends are tangent at the collinear side midpoint (#262).
+    return gdstk.FlexPath(
+        [(x, y), (x + 16.5, y), (x + 16.5, y + 15),
+         (x + 16.5, y + 30), (x - 16.5, y + 30),
+         (x - 16.5, y + 15), (x - 16.5, y), (x, y)],
+        0.5, bend_radius=bend_radius,
+    )
+
+
+def test_tangent_bend_translation():
+    reference = _tangent_racetrack(27.5, 0.7, 15)
+    polygon = reference.to_polygons()[0]
+    assert len(polygon.points) == 200
+    for dx, dy in [(0, 100), (100, 100), (0, -100), (1000000, 1000000)]:
+        path = _tangent_racetrack(27.5 + dx, 0.7 + dy, 15)
+        result = path.to_polygons()[0]
+        numpy.testing.assert_allclose(result.points - (dx, dy), polygon.points, rtol=0, atol=1e-8)
+        numpy.testing.assert_allclose(result.area(), polygon.area(), rtol=0, atol=1e-7)
+
+
+def test_tangent_bend_centerline_translation():
+    center = _tangent_racetrack(27.5, 0.7, 15).path_spines()[0]
+    assert len(center) == 102
+    for dx, dy in [(0, 100), (100, 100), (0, -100), (1000000, 1000000)]:
+        path = _tangent_racetrack(27.5 + dx, 0.7 + dy, 15)
+        numpy.testing.assert_allclose(path.path_spines()[0] - (dx, dy), center, rtol=0, atol=1e-8)
+
+
+def test_tangent_bend_gds_roundtrip(tmp_path):
+    lib = gdstk.Library()
+    for j in range(3):
+        lib.new_cell("row%d" % j).add(_tangent_racetrack(27.5, 100 * j + 0.7, 15))
+    filename = tmp_path / "tangent.gds"
+    lib.write_gds(filename, max_points=10000)
+    readback = gdstk.read_gds(filename)
+    polygons = {cell.name: cell.polygons[0] for cell in readback.cells}
+    for j in range(1, 3):
+        result = polygons["row%d" % j]
+        numpy.testing.assert_allclose(result.points - (0, j * 100), polygons["row0"].points, rtol=0, atol=1e-9)
+
+
+def test_tangent_bend_room_controls():
+    # Slightly smaller radius fits; a genuinely larger bend must still fall back.
+    for radius, polygon_count, center_count in [(14.9, 200, 98), (15.000001, 28, 14), (15.1, 28, 14)]:
+        reference = _tangent_racetrack(27.5, 0.7, radius)
+        p0 = reference.to_polygons()[0]
+        c0 = reference.path_spines()[0]
+        assert len(p0.points) == polygon_count
+        assert len(c0) == center_count
+        for shift in (100, 1000000):
+            path = _tangent_racetrack(27.5, shift + 0.7, radius)
+            numpy.testing.assert_allclose(path.to_polygons()[0].points - (0, shift), p0.points, rtol=0, atol=1e-8)
+            numpy.testing.assert_allclose(path.path_spines()[0] - (0, shift), c0, rtol=0, atol=1e-8)
